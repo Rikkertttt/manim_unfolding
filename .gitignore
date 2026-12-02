@@ -219,8 +219,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-.json
-.mp4
-.svg
-.tex
-.png
+*.json
+*.mp4
+*.svg
+*.tex
+*.png

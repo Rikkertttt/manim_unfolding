@@ -1,0 +1,668 @@
+from manim import *
+from manim_slides import Slide
+import numpy as np
+
+# ── Palette ────────────────────────────────────────────────────────────────────
+C_DATA   = ManimColor("#C62828")   # red      – natural / detector
+C_TRUTH  = ManimColor("#2E7D32")   # green    – natural / particle
+C_SIM    = ManimColor("#E65100")   # orange   – synthetic / detector
+C_GEN    = ManimColor("#1565C0")   # blue     – synthetic / particle
+C_WEIGHT = ManimColor("#F9A825")   # yellow   – weights / highlights / arrows
+C_GRAY   = ManimColor("#757575")
+C_BG     = ManimColor("#1A1A2E")
+
+
+def lt(color, amount=0.45):
+    """Lighten a palette color for dark-background readability."""
+    return interpolate_color(color, WHITE, amount)
+
+
+def unit(angle):
+    return np.array([np.cos(angle), np.sin(angle), 0.0])
+
+
+def pulse(mob, color=C_WEIGHT, scale_factor=1.1, pulses=4, beat_time=1.2):
+    """Repeat Indicate `pulses` times sequentially without changing slide count."""
+    return Succession(*[
+        Indicate(mob, color=color, scale_factor=scale_factor, run_time=beat_time)
+        for _ in range(pulses)
+    ])
+
+
+def h_connect(start_mob, end_mob, color=WHITE, buff=0.12, y=None, **kw):
+    """Create a strictly horizontal arrow between two mobjects at a shared y-level."""
+    y_val = y if y is not None else start_mob.get_center()[1]
+    if start_mob.get_center()[0] > end_mob.get_center()[0]:
+        p0 = np.array([start_mob.get_left()[0], y_val, 0.0])
+        p1 = np.array([end_mob.get_right()[0], y_val, 0.0])
+    else:
+        p0 = np.array([start_mob.get_right()[0], y_val, 0.0])
+        p1 = np.array([end_mob.get_left()[0], y_val, 0.0])
+    return Arrow(
+        p0, p1,
+        buff=buff,
+        color=color,
+        stroke_width=4.5,
+        max_tip_length_to_length_ratio=0.22,
+        **kw,
+    )
+
+
+def v_connect(top_mob, bot_mob, color=WHITE, buff=0.1, double=False, **kw):
+    """Create a strictly vertical arrow aligned to the shared x-center."""
+    x_val = top_mob.get_center()[0]
+    p0 = np.array([x_val, top_mob.get_bottom()[1], 0.0])
+    p1 = np.array([x_val, bot_mob.get_top()[1], 0.0])
+    cls = DoubleArrow if double else Arrow
+    return cls(
+        p0, p1,
+        buff=buff,
+        color=color,
+        stroke_width=4.5,
+        max_tip_length_to_length_ratio=0.22,
+        **kw,
+    )
+
+
+# ── Reusable Modular Components ────────────────────────────────────────────────
+class ProcessBox(VGroup):
+    """Standard rectangular node with optional subtitle above."""
+    def __init__(self, label, color=C_GRAY, subtitle=None, w=1.85, h=0.85, fs=20):
+        super().__init__()
+        self.rect = RoundedRectangle(
+            corner_radius=0.14, width=w, height=h,
+            stroke_color=lt(color, 0.35), stroke_width=3,
+            fill_color=color, fill_opacity=0.35,
+        )
+        self.text = Text(label, font_size=fs, color=WHITE, line_spacing=0.85).move_to(self.rect)
+        self.add(self.rect, self.text)
+
+        self.sub = None
+        if subtitle:
+            self.sub = Text(subtitle, font_size=15, color=lt(C_GRAY, 0.65))
+            self.sub.next_to(self.rect, UP, buff=0.1)
+            self.add(self.sub)
+
+    @property
+    def body(self):
+        return self.rect
+
+
+class BeamsIcon(VGroup):
+    """Two thick grey beams colliding head-on."""
+    def __init__(self, vertex=ORIGIN, length=0.72):
+        super().__init__()
+        for ang in (3 * PI / 4, -PI / 4):
+            self.add(Arrow(
+                vertex + length * unit(ang), vertex,
+                buff=0, color=lt(C_GRAY, 0.55), stroke_width=6,
+                max_tip_length_to_length_ratio=0.35,
+            ))
+
+
+class ParticleFanIcon(VGroup):
+    """Straight particle-level tracks fanning out from an interaction vertex."""
+    def __init__(self, color, with_beams=False):
+        super().__init__()
+        if with_beams:
+            self.add(BeamsIcon())
+        angles = np.linspace(-0.15, 0.95, 6)
+        lengths = [0.9, 1.0, 0.95, 1.05, 0.95, 0.85]
+        for ang, length in zip(angles, lengths):
+            self.add(Arrow(
+                ORIGIN, length * unit(ang),
+                buff=0, color=color, stroke_width=3,
+                max_tip_length_to_length_ratio=0.22,
+            ))
+        self.center()
+
+
+class DetectorDataIcon(VGroup):
+    """Detector view: colliding beams, curved tracks, and a warped calorimeter grid."""
+    def __init__(self, color):
+        super().__init__()
+        cx, cy, gw, gh = 0.8, 0.4, 1.0, 0.85
+
+        def warp(u, w):
+            return np.array([
+                cx + (u - 0.5) * gw * (1 + 0.2 * (0.5 - w)),
+                cy + (w - 0.5) * gh - 0.18 * (u - 0.5) ** 2,
+                0.0,
+            ])
+
+        for i, j in [(1, 2), (2, 2), (3, 1), (2, 0)]:
+            u0, u1, w0, w1 = i / 5, (i + 1) / 5, j / 4, (j + 1) / 4
+            self.add(Polygon(
+                warp(u0, w0), warp(u1, w0), warp(u1, w1), warp(u0, w1),
+                stroke_width=0, fill_color=color, fill_opacity=0.95,
+            ))
+        for i in range(6):
+            self.add(VMobject().set_points_as_corners([warp(i / 5, k / 10) for k in range(11)])
+                     .set_stroke(lt(C_GRAY, 0.6), width=1.4))
+        for j in range(5):
+            self.add(VMobject().set_points_as_corners([warp(k / 10, j / 4) for k in range(11)])
+                     .set_stroke(lt(C_GRAY, 0.6), width=1.4))
+        for ang in (0.15, 0.55, 0.95):
+            self.add(ArcBetweenPoints(ORIGIN, unit(ang), angle=0.45, color=lt(C_GRAY, 0.7), stroke_width=2.8))
+        self.add(BeamsIcon())
+        self.center()
+
+
+class DetectorSimIcon(VGroup):
+    """Simulated detector view: curved tracks ending in discrete hit cells."""
+    def __init__(self, color):
+        super().__init__()
+        for ang in (0.0, 0.4, 0.8, 1.2):
+            self.add(ArcBetweenPoints(ORIGIN, unit(ang), angle=-0.45, color=color, stroke_width=2.8))
+        for px, py in [(0.92, 0.12), (0.78, 0.52), (1.0, 0.68), (0.52, 0.92)]:
+            self.add(
+                Square(side_length=0.14, stroke_width=0, fill_color=color, fill_opacity=1)
+                .rotate(PI / 4)
+                .move_to(np.array([px, py, 0.0]))
+            )
+        self.center()
+
+
+def build_puffy_cloud(color, w=3.2, h=2.0):
+    """Build a genuinely puffy cloud via boolean Union of overlapping circles."""
+    puffs = [
+        (0.00,  0.00, 0.44),
+        (-0.34,  0.02, 0.30),
+        (0.34,   0.02, 0.30),
+        (-0.20,  0.24, 0.29),
+        (0.03,   0.29, 0.32),
+        (0.24,   0.22, 0.27),
+        (-0.22, -0.22, 0.27),
+        (0.02,  -0.25, 0.29),
+        (0.23,  -0.21, 0.27),
+    ]
+    circles = [
+        Circle(radius=r * h).move_to(np.array([x * w, y * h, 0.0]))
+        for x, y, r in puffs
+    ]
+    cloud_shape = Union(*circles)
+    cloud_shape.set_width(w)
+    cloud_shape.center()
+    cloud_shape.set_fill(color, opacity=0.24)
+    cloud_shape.set_stroke(lt(color, 0.38), width=4)
+    return cloud_shape
+
+
+class WorldNode(VGroup):
+    """Self-contained conceptual world ('Truth', 'Data', 'Generation', 'Simulation')."""
+    def __init__(self, label, color, icon, kind="blob", w=3.0, h=1.85):
+        super().__init__()
+        self.color = color
+        self.kind = kind
+        self.stand = VGroup()
+
+        if kind == "cloud":
+            self.body = build_puffy_cloud(color, w=w * 1.08, h=h * 1.12)
+        elif kind == "blob":
+            self.body = RoundedRectangle(
+                corner_radius=0.75, width=w, height=h,
+                stroke_color=lt(color, 0.45), stroke_width=4,
+                fill_color=color, fill_opacity=0.22,
+            )
+        elif kind == "monitor":
+            self.body = RoundedRectangle(
+                corner_radius=0.14, width=w, height=h * 0.85,
+                stroke_color=lt(color, 0.3), stroke_width=4,
+                fill_color=color, fill_opacity=0.22,
+            )
+            neck = Rectangle(width=0.26, height=0.16, stroke_width=0,
+                             fill_color=lt(color, 0.3), fill_opacity=1).next_to(self.body, DOWN, buff=0)
+            base = RoundedRectangle(corner_radius=0.05, width=0.95, height=0.09, stroke_width=0,
+                                    fill_color=lt(color, 0.3), fill_opacity=1).next_to(neck, DOWN, buff=0)
+            self.stand.add(neck, base)
+        else:
+            raise ValueError(f"Unknown WorldNode kind: {kind}")
+
+        self.label = Text(label, font_size=25, weight=BOLD, color=lt(color, 0.48))
+        top_offset = 0.46 if kind == "cloud" else 0.34
+        self.label.move_to(self.body.get_top() + DOWN * top_offset)
+
+        self.icon = icon.copy().scale(0.72)
+        self.icon.move_to(self.body.get_center() + DOWN * 0.24)
+
+        self.add(self.body, self.stand, self.label, self.icon)
+
+    def center_body_on(self, point):
+        self.shift(np.array(point) - self.body.get_center())
+        return self
+
+    def make_unfolded_badge(self, text="Unfolded"):
+        badge_txt = Text(text, font_size=18, weight=BOLD, color=C_BG)
+        pill = RoundedRectangle(
+            corner_radius=0.16,
+            width=badge_txt.width + 0.34,
+            height=badge_txt.height + 0.16,
+            stroke_color=WHITE,
+            stroke_width=2,
+            fill_color=C_WEIGHT,
+            fill_opacity=1.0,
+        )
+        badge_txt.move_to(pill.get_center())
+        badge = VGroup(pill, badge_txt)
+        badge.move_to(self.body.get_top() + UP * 0.04)
+        return badge
+
+
+class TheoryChain(VGroup):
+    """Modular sub-pipeline: Lagrangian -> Feynman diagrams -> Distributions."""
+    def __init__(self):
+        super().__init__()
+        self.s_lag = self._make_slot(self._lagrangian_icon(), "Lagrangian")
+        self.s_fey = self._make_slot(self._feynman_icon(), "Feynman\ndiagrams")
+        self.s_dis = self._make_slot(self._dist_icon(), "Distributions")
+
+        self.slots = VGroup(self.s_lag, self.s_fey, self.s_dis).arrange(RIGHT, buff=0.75, aligned_edge=UP)
+        self.c1 = h_connect(self.s_lag[0], self.s_fey[0], color=lt(C_GRAY, 0.5), buff=0.08)
+        self.c2 = h_connect(self.s_fey[0], self.s_dis[0], color=lt(C_GRAY, 0.5), buff=0.08)
+        self.add(self.slots, self.c1, self.c2)
+        self.center()
+
+    @staticmethod
+    def _make_slot(inner, label):
+        rect = RoundedRectangle(
+            corner_radius=0.14, width=1.45, height=1.2,
+            stroke_color=lt(C_GRAY, 0.25), stroke_width=2.5,
+            fill_color=C_GRAY, fill_opacity=0.25,
+        )
+        inner.move_to(rect.get_center())
+        lab = Text(label, font_size=16, color=WHITE, line_spacing=0.85).next_to(rect, DOWN, buff=0.1)
+        return VGroup(rect, inner, lab)
+
+    @staticmethod
+    def _lagrangian_icon():
+        try:
+            return MathTex(r"\mathcal{L}", font_size=56, color=WHITE)
+        except Exception:
+            return Text("L", font_size=42, color=WHITE)
+
+    @staticmethod
+    def _feynman_icon():
+        v_l, v_r = np.array([-0.26, 0, 0]), np.array([0.26, 0, 0])
+        return VGroup(
+            Line(np.array([-0.52, 0.35, 0]), v_l, color=lt(C_TRUTH), stroke_width=2.5),
+            Line(np.array([-0.52, -0.35, 0]), v_l, color=lt(C_TRUTH), stroke_width=2.5),
+            FunctionGraph(lambda t: 0.06 * np.sin(28 * t), x_range=[-0.26, 0.26], color=lt(C_WEIGHT), stroke_width=2.5),
+            Line(v_r, np.array([0.52, 0.35, 0]), color=lt(C_TRUTH), stroke_width=2.5),
+            Line(v_r, np.array([0.52, -0.35, 0]), color=lt(C_TRUTH), stroke_width=2.5),
+        )
+
+    @staticmethod
+    def _dist_icon():
+        heights = [0.15, 0.36, 0.56, 0.40, 0.18]
+        return VGroup(*[
+            Rectangle(width=0.13, height=h, stroke_width=1, stroke_color=WHITE, fill_color=lt(C_GEN), fill_opacity=0.9)
+            for h in heights
+        ]).arrange(RIGHT, buff=0.03, aligned_edge=DOWN)
+
+
+class ScaleHierarchy(VGroup):
+    """Atoms -> Nuclei -> Subatomic particles zoom diagram."""
+    def __init__(self):
+        super().__init__()
+        orbit1 = Ellipse(width=1.9, height=0.65, color=lt(C_GEN), stroke_width=2).rotate(PI / 6)
+        orbit2 = Ellipse(width=1.9, height=0.65, color=lt(C_GEN), stroke_width=2).rotate(-PI / 6)
+        self.atom = VGroup(
+            orbit1, orbit2,
+            Dot(orbit1.point_from_proportion(0.15), radius=0.06, color=WHITE),
+            Dot(orbit2.point_from_proportion(0.62), radius=0.06, color=WHITE),
+            Dot(ORIGIN, radius=0.12, color=lt(C_DATA)),
+        )
+
+        offsets = [(0, 0), (0.2, 0.09), (-0.18, 0.14), (0.05, -0.2), (-0.14, -0.11), (0.22, -0.14)]
+        self.nucleus = VGroup(*[
+            Circle(radius=0.15, stroke_width=0, fill_opacity=1,
+                   fill_color=lt(C_DATA) if i % 2 else lt(C_GEN)).move_to(np.array([dx, dy, 0]))
+            for i, (dx, dy) in enumerate(offsets)
+        ])
+
+        pts = [np.array([0, 0.36, 0]), np.array([-0.32, -0.18, 0]), np.array([0.32, -0.18, 0])]
+        self.particles = VGroup(
+            Line(pts[0], pts[1], color=lt(C_GRAY, 0.4), stroke_width=2),
+            Line(pts[1], pts[2], color=lt(C_GRAY, 0.4), stroke_width=2),
+            Line(pts[2], pts[0], color=lt(C_GRAY, 0.4), stroke_width=2),
+            Dot(pts[0], radius=0.12, color=lt(C_SIM)),
+            Dot(pts[1], radius=0.12, color=lt(C_TRUTH)),
+            Dot(pts[2], radius=0.12, color=lt(C_WEIGHT)),
+        )
+
+        self.stages = []
+        for mob, label, x in [(self.atom, "Atoms", -4.1), (self.nucleus, "Nuclei", 0.0), (self.particles, "Subatomic particles", 4.1)]:
+            mob.move_to(RIGHT * x)
+            lab = Text(label, font_size=26, color=WHITE).next_to(mob, DOWN, buff=0.45)
+            self.stages.append(VGroup(mob, lab))
+
+        self.a1 = Arrow(np.array([-2.8, 0, 0]), np.array([-1.0, 0, 0]), buff=0, color=C_WEIGHT, stroke_width=4.5)
+        self.a2 = Arrow(np.array([1.0, 0, 0]), np.array([2.8, 0, 0]), buff=0, color=C_WEIGHT, stroke_width=4.5)
+        self.z1 = Text("zoom in", font_size=18, color=C_WEIGHT).next_to(self.a1, UP, buff=0.1)
+        self.z2 = Text("zoom in", font_size=18, color=C_WEIGHT).next_to(self.a2, UP, buff=0.1)
+
+        self.add(*self.stages, self.a1, self.a2, self.z1, self.z2)
+
+
+# ── Base Slide ─────────────────────────────────────────────────────────────────
+class BaseSlide(Slide):
+    skip_reversing = True
+    _cap = None
+    _plays = 0
+
+    def setup(self):
+        self.camera.background_color = C_BG
+
+    def play(self, *args, **kwargs):
+        self._plays += 1
+        super().play(*args, **kwargs)
+
+    def next_slide(self, *args, **kwargs):
+        if self._plays == 0:
+            self.wait(0.1)
+        self._plays = 0
+        super().next_slide(*args, **kwargs)
+
+    def cap(self, text, fs=24, y=-3.42):
+        """
+        Clean sequential subtitle transition: old caption exits completely
+        before the new caption enters, preventing overlapping text mud.
+        """
+        txt = Text(text, font_size=fs, color=WHITE, line_spacing=0.92)
+        if txt.width > 12.2:
+            txt.set_width(12.2)
+
+        pill = SurroundingRectangle(
+            txt,
+            corner_radius=0.14,
+            buff=0.16,
+            stroke_color=lt(C_GRAY, 0.25),
+            stroke_width=1.5,
+            fill_color=interpolate_color(C_BG, BLACK, 0.35),
+            fill_opacity=0.88,
+        )
+        new_cap = VGroup(pill, txt).move_to(UP * y).set_z_index(10)
+
+        if self._cap is None:
+            anim = FadeIn(new_cap, shift=UP * 0.12, run_time=0.35)
+        else:
+            anim = Succession(
+                FadeOut(self._cap, shift=DOWN * 0.08, run_time=0.18),
+                FadeIn(new_cap, shift=UP * 0.12, run_time=0.25),
+            )
+        self._cap = new_cap
+        return [anim]
+
+
+# ── 1. Title ───────────────────────────────────────────────────────────────────
+class TitleSlide(BaseSlide):
+    def construct(self):
+        left = Dot(LEFT * 7, radius=0.12, color=lt(C_GEN))
+        right = Dot(RIGHT * 7, radius=0.12, color=lt(C_SIM))
+        trail_l = TracedPath(left.get_center, stroke_color=lt(C_GEN), stroke_width=5, dissipating_time=0.6)
+        trail_r = TracedPath(right.get_center, stroke_color=lt(C_SIM), stroke_width=5, dissipating_time=0.6)
+        self.add(trail_l, trail_r, left, right)
+        self.play(left.animate.move_to(ORIGIN), right.animate.move_to(ORIGIN), run_time=1.4, rate_func=rush_into)
+        self.remove(left, right)
+
+        rng = np.random.default_rng(3)
+        n = 16
+        angles = np.linspace(0, TAU, n, endpoint=False) + rng.uniform(-0.15, 0.15, n)
+        lengths = rng.uniform(2.4, 3.8, n)
+        tracks = VGroup(*[Line(ORIGIN, l * unit(a), color=lt(C_TRUTH), stroke_width=3) for a, l in zip(angles, lengths)])
+        tips = VGroup(*[Dot(l * unit(a), radius=0.06, color=lt(C_WEIGHT)) for a, l in zip(angles, lengths)])
+        self.play(
+            Flash(ORIGIN, color=C_WEIGHT, flash_radius=1.0, line_length=0.5, num_lines=16, run_time=0.8),
+            LaggedStart(*[Create(t) for t in tracks], lag_ratio=0.04, run_time=1.2),
+        )
+        self.play(FadeIn(tips, lag_ratio=0.05), run_time=0.5)
+
+        title = Text("Seeing Beyond the Detector", font_size=62, weight=BOLD, color=WHITE)
+        title.set_color_by_gradient(lt(C_GEN), WHITE, lt(C_TRUTH))
+        title.move_to(UP * 0.35).set_z_index(5)
+        bar = Line(LEFT, RIGHT, color=C_WEIGHT, stroke_width=6).set_width(3).next_to(title, DOWN, buff=0.15).set_z_index(5)
+        sub = Text("An introduction to unfolding", font_size=28, color=lt(C_GRAY, 0.6)).next_to(bar, DOWN, buff=0.25).set_z_index(5)
+        backdrop = BackgroundRectangle(VGroup(title, bar, sub), color=C_BG, fill_opacity=0.82, buff=0.4).set_z_index(4)
+        self.play(FadeIn(backdrop), Write(title), run_time=1.2)
+        self.play(GrowFromCenter(bar), FadeIn(sub, shift=UP * 0.2))
+        self.wait(0.1)
+
+
+# ── 2. The Big Question ────────────────────────────────────────────────────────
+class BigQuestion(BaseSlide):
+    def construct(self):
+        q = Text("How do we learn about the\nfundamental processes of our universe?",
+                 font_size=44, weight=BOLD, color=WHITE, line_spacing=0.95)
+        self.play(Write(q), run_time=1.8)
+        self.next_slide()
+
+        hierarchy = ScaleHierarchy().move_to(UP * 0.2)
+        self.play(
+            q.animate.scale(0.6).to_edge(UP, buff=0.45),
+            *self.cap("To find out, we have to look at the smallest scales:\n"
+                      "at subatomic particles and their interactions."),
+        )
+        self.play(FadeIn(hierarchy.stages[0], scale=0.85))
+        self.play(GrowArrow(hierarchy.a1), FadeIn(hierarchy.z1))
+        self.play(FadeIn(hierarchy.stages[1], scale=0.85))
+        self.play(GrowArrow(hierarchy.a2), FadeIn(hierarchy.z2))
+        self.play(FadeIn(hierarchy.stages[2], scale=0.85))
+        self.next_slide()
+
+        self.play(
+            *self.cap("But we cannot observe and classify these interactions directly,\n"
+                      "so we have to infer what happened some other way."),
+            pulse(hierarchy.particles, color=C_WEIGHT, scale_factor=1.3),
+        )
+        self.wait(0.1)
+
+
+# ── 3. Smashing Particles at CERN ──────────────────────────────────────────────
+class AtCERN(BaseSlide):
+    def construct(self):
+        center = UP * 0.35
+        radius = 2.1
+        ring = VGroup(
+            Circle(radius=radius + 0.14, color=lt(C_GRAY, 0.25), stroke_width=3).move_to(center),
+            Circle(radius=radius - 0.14, color=lt(C_GRAY, 0.25), stroke_width=3).move_to(center),
+        )
+        lhc = Text("LHC", font_size=56, weight=BOLD, color=WHITE).move_to(center + UP * 0.22)
+        cern = Text("CERN", font_size=28, color=lt(C_GRAY, 0.6)).next_to(lhc, DOWN, buff=0.12)
+
+        self.play(Create(ring), run_time=1.1)
+        self.play(
+            FadeIn(lhc, shift=DOWN * 0.2), FadeIn(cern),
+            *self.cap("To study subatomic particles, we use accelerators\nlike the LHC at CERN."),
+        )
+        self.next_slide()
+
+        arc_a = Arc(radius=radius, start_angle=PI, angle=-PI, arc_center=center)
+        arc_b = Arc(radius=radius, start_angle=-PI, angle=PI, arc_center=center)
+        da = Dot(arc_a.get_start(), radius=0.1, color=lt(C_GEN))
+        db = Dot(arc_b.get_start(), radius=0.1, color=lt(C_SIM))
+        ta = TracedPath(da.get_center, stroke_color=lt(C_GEN), stroke_width=5, dissipating_time=0.7)
+        tb = TracedPath(db.get_center, stroke_color=lt(C_SIM), stroke_width=5, dissipating_time=0.7)
+        self.add(ta, tb, da, db)
+        self.play(
+            MoveAlongPath(da, arc_a), MoveAlongPath(db, arc_b),
+            *self.cap("We smash particles into each other at very high energies."),
+            run_time=2.4, rate_func=rush_into,
+        )
+        self.remove(da, db)
+
+        collision_pt = center + radius * RIGHT
+        rng = np.random.default_rng(11)
+        n = 14
+        angles = np.linspace(0, TAU, n, endpoint=False) + rng.uniform(-0.15, 0.15, n)
+        lengths = rng.uniform(0.85, 1.45, n)
+        tracks = VGroup(*[Line(collision_pt, collision_pt + l * unit(a), color=lt(C_TRUTH), stroke_width=3) for a, l in zip(angles, lengths)])
+        tips = VGroup(*[Dot(collision_pt + l * unit(a), radius=0.05, color=lt(C_WEIGHT)) for a, l in zip(angles, lengths)])
+        self.play(
+            Flash(collision_pt, color=C_WEIGHT, flash_radius=0.7, num_lines=14, run_time=0.8),
+            LaggedStart(*[Create(t) for t in tracks], lag_ratio=0.04, run_time=1.0),
+        )
+        self.play(FadeIn(tips, lag_ratio=0.05), run_time=0.4)
+        self.next_slide()
+
+        self.play(
+            *self.cap("The intermediate interactions inside these collisions give us\n"
+                      "insightful details about our universe."),
+            pulse(VGroup(tracks, tips), color=C_WEIGHT, scale_factor=1.1),
+        )
+        self.next_slide()
+
+        q = Text("?", font_size=68, weight=BOLD, color=C_WEIGHT).move_to(collision_pt)
+        self.play(
+            FadeOut(tracks), FadeOut(tips), FadeIn(q, scale=0.5),
+            *self.cap("But these interactions are never visible to us directly.\n"
+                      "We can only look at the products they leave behind."),
+        )
+        self.wait(0.1)
+
+
+# ── 4. Truth, Data, Theory, Generation, Simulation ─────────────────────────────
+class BoxStory(BaseSlide):
+    def construct(self):
+        X_DET, X_MID, X_PART = -4.25, 0.0, 4.25
+        Y_NAT, Y_SYN = 1.45, -1.35
+
+        # 1. Background Scaffolding
+        nat_band = Rectangle(width=14.2, height=2.4, stroke_width=0, fill_color=C_GRAY, fill_opacity=0.10).move_to(UP * Y_NAT)
+        syn_band = Rectangle(width=14.2, height=2.4, stroke_width=0, fill_color=C_GEN, fill_opacity=0.09).move_to(UP * Y_SYN)
+
+        head_det = Text("Detector-level", font_size=26, weight=BOLD, color=lt(C_GRAY, 0.65)).move_to(np.array([X_DET, 3.15, 0]))
+        head_part = Text("Particle-level", font_size=26, weight=BOLD, color=lt(C_GRAY, 0.65)).move_to(np.array([X_PART, 3.15, 0]))
+
+        row_nat = Text("Natural", font_size=22, weight=BOLD, color=lt(C_GRAY, 0.55)).rotate(PI / 2).move_to(np.array([-6.65, Y_NAT, 0]))
+        row_syn = Text("Synthetic", font_size=22, weight=BOLD, color=lt(C_GRAY, 0.55)).rotate(PI / 2).move_to(np.array([-6.65, Y_SYN, 0]))
+        scaffolding = VGroup(nat_band, syn_band, head_det, head_part, row_nat, row_syn)
+
+        # 2. Modular World Nodes
+        truth = WorldNode("Truth", C_TRUTH, ParticleFanIcon(lt(C_TRUTH), with_beams=True), kind="cloud", w=2.9, h=1.8).center_body_on([X_PART, Y_NAT, 0])
+        data  = WorldNode("Data", C_DATA, DetectorDataIcon(lt(C_DATA, 0.2)), kind="blob", w=2.9, h=1.8).center_body_on([X_DET, Y_NAT, 0])
+        gen   = WorldNode("Generation", C_GEN, ParticleFanIcon(lt(C_GEN)), kind="monitor", w=2.9, h=1.8).center_body_on([X_PART, Y_SYN, 0])
+        sim   = WorldNode("Simulation", C_SIM, DetectorSimIcon(lt(C_SIM)), kind="monitor", w=2.9, h=1.8).center_body_on([X_DET, Y_SYN, 0])
+
+        # 3. Intermediate Processing Nodes
+        det  = ProcessBox("Detector", C_GRAY, subtitle="resolution · acceptance").move_to([X_MID, Y_NAT, 0])
+        dsim = ProcessBox("Detector\nsimulation", C_GRAY, subtitle="Geant4", fs=19).move_to([X_MID, Y_SYN, 0])
+
+        # 4. Strictly Horizontal Arrows
+        a_truth_det = h_connect(truth.body, det.body, y=Y_NAT)
+        a_det_data  = h_connect(det.body, data.body, y=Y_NAT)
+        a_gen_dsim  = h_connect(gen.body, dsim.body, y=Y_SYN)
+        a_dsim_sim  = h_connect(dsim.body, sim.body, y=Y_SYN)
+
+        # 5. Modular Theory Chain
+        chain = TheoryChain()
+        chain.shift(np.array([-1.95, Y_SYN - chain.s_dis[0].get_center()[1], 0.0]))
+        mc_arrow = h_connect(chain.s_dis[0], gen.body, color=C_WEIGHT, y=Y_SYN)
+        mc_lbl = Text("Monte Carlo", font_size=18, color=C_WEIGHT).next_to(mc_arrow, UP, buff=0.1)
+
+        # ── Beat 0: Scaffolding + Truth ────────────────────────────────────────
+        self.play(FadeIn(scaffolding))
+        self.play(
+            FadeIn(truth, scale=0.9),
+            *self.cap("Somewhere in each collision, something happens that we would love to know\n"
+                      "exactly: the particles it produced. We call this the truth."),
+        )
+        self.next_slide()
+
+        # ── Beat 1: Detector ───────────────────────────────────────────────────
+        self.play(
+            GrowArrow(a_truth_det), FadeIn(det),
+            *self.cap("But we can never see it perfectly. Our detectors, essentially massive cameras,\n"
+                      "are limited by resolution and geometric acceptance."),
+        )
+        self.next_slide()
+
+        # ── Beat 2: Data ───────────────────────────────────────────────────────
+        self.play(
+            GrowArrow(a_det_data), FadeIn(data, shift=LEFT * 0.25),
+            *self.cap("Our measurements get smeared, or lose information altogether.\n"
+                      "This imperfect detector output we call data."),
+        )
+        self.next_slide()
+
+        # ── Beat 3: Theory Chain ───────────────────────────────────────────────
+        self.play(
+            FadeIn(chain.s_lag, shift=UP * 0.2),
+            *self.cap("To infer what the truth may be, we build theories: a Lagrangian gives\n"
+                      "Feynman diagrams, which give the distributions we expect."),
+        )
+        self.play(GrowArrow(chain.c1), FadeIn(chain.s_fey, shift=UP * 0.2))
+        self.play(GrowArrow(chain.c2), FadeIn(chain.s_dis, shift=UP * 0.2))
+        self.next_slide()
+
+        # ── Beat 4: Generation ─────────────────────────────────────────────────
+        self.play(
+            GrowArrow(mc_arrow), FadeIn(mc_lbl),
+            *self.cap("Monte Carlo event generators (Pythia, Herwig, Sherpa) sample events\n"
+                      "from this theory. This synthetic truth we call the generation."),
+        )
+        self.play(FadeIn(gen, shift=RIGHT * 0.25))
+        self.play(FadeOut(VGroup(chain, mc_arrow, mc_lbl)))
+        self.next_slide()
+
+        # ── Beat 5: Detector Simulation -> Simulation ──────────────────────────
+        self.play(
+            GrowArrow(a_gen_dsim), FadeIn(dsim),
+            *self.cap("The generation has no detector effects, so we cannot compare it to data yet.\n"
+                      "A detector simulation (Geant4) smears it like a real detector."),
+        )
+        self.play(GrowArrow(a_dsim_sim), FadeIn(sim, shift=LEFT * 0.25))
+        self.next_slide()
+
+        # ── Beat 6: Quantitative Comparison ────────────────────────────────────
+        cmp_arrow = v_connect(data.body, sim.body, color=C_WEIGHT, buff=0.1, double=True)
+        cmp_lbl = Text("compare", font_size=20, weight=BOLD, color=C_WEIGHT).next_to(cmp_arrow, RIGHT, buff=0.14)
+        self.play(
+            GrowArrow(cmp_arrow), FadeIn(cmp_lbl),
+            *self.cap("The smeared generation is the simulation. Now theory and measurement\n"
+                      "can be compared quantitatively at detector level."),
+        )
+        self.next_slide()
+
+        # ── Beat 7: Motivation Pulse on Truth ──────────────────────────────────
+        self.play(
+            pulse(truth, color=C_WEIGHT, scale_factor=1.06),
+            *self.cap("Now suppose we want to preserve results for future reuse, compare with other detectors,\n"
+                      "or let theorists test new models directly against our observations."),
+        )
+        self.next_slide()
+
+        # ── Beat 8: Unfolding ──────────────────────────────────────────────────
+        unf_start = data.body.get_bottom() + RIGHT * 0.65 + DOWN * 0.08
+        unf_end   = truth.body.get_bottom() + LEFT * 0.65 + DOWN * 0.08
+        unf_arrow = CurvedArrow(unf_start, unf_end, angle=0.22, color=C_WEIGHT, stroke_width=5)
+        unf_lbl = Text("unfolding", font_size=24, weight=BOLD, color=C_WEIGHT).next_to(unf_arrow, DOWN, buff=0.06)
+
+        unfolded_badge = truth.make_unfolded_badge("Unfolded")
+
+        self.play(
+            Create(unf_arrow), FadeIn(unf_lbl),
+            *self.cap("In all these cases we need the underlying truth. The statistical method of\n"
+                      "unfolding corrects the data for detector effects, giving the unfolded truth."),
+        )
+        self.play(FadeIn(unfolded_badge, scale=0.7, shift=DOWN * 0.1))
+        truth.add(unfolded_badge)
+        self.wait(0.1)
+
+
+# ── Standalone Sandbox for Inspecting Individual Components ────────────────────
+class PreviewComponent(Scene):
+    """Render this scene alone (`manim -pql file.py PreviewComponent`) to inspect any sub-part."""
+    def construct(self):
+        self.camera.background_color = C_BG
+
+        truth_node = WorldNode("Truth", C_TRUTH, ParticleFanIcon(lt(C_TRUTH), with_beams=True), kind="cloud")
+        truth_node.add(truth_node.make_unfolded_badge("Unfolded"))
+
+        nodes = VGroup(
+            truth_node,
+            WorldNode("Data", C_DATA, DetectorDataIcon(lt(C_DATA, 0.2)), kind="blob"),
+            WorldNode("Generation", C_GEN, ParticleFanIcon(lt(C_GEN)), kind="monitor"),
+            WorldNode("Simulation", C_SIM, DetectorSimIcon(lt(C_SIM)), kind="monitor"),
+        ).arrange_in_grid(rows=2, cols=2, buff=1.0)
+
+        self.add(nodes)

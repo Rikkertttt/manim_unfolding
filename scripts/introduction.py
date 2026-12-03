@@ -387,31 +387,32 @@ class ScaleHierarchy(VGroup):
         self.add(*self.stages, self.a1, self.a2, self.z1, self.z2)
 
 
+# ── Histogram Component for Math Slides ────────────────────────────────────────
 class LabeledHistogram(VGroup):
     """
-    Histogram with symbolic bin labels ('...', 'i-2', 'i-1', 'i', 'i+1', 'i+2', '...')
+    Histogram with symbolic bin labels ('...', 'j-2', 'j-1', 'j', 'j+1', 'j+2', '...')
     and accessible `.bars` / `.bin_labels` for highlighting individual bins.
     """
     def __init__(
         self,
         heights,
-        index_char="i",
-        color=C_DATA,
+        index_char="j",
+        color=C_TRUTH,
         title=None,
-        y_label=None,
-        max_h=2.1,
-        bar_w=0.42,
+        x_label="x",
+        y_label=r"\mu_j",
+        max_h=1.85,
+        bar_w=0.38,
         n_side=2,
         ellipsis_color=C_GRAY,
     ):
         super().__init__()
         n_inner = 2 * n_side + 1
-        assert len(heights) == n_inner + 2, f"Expected {n_inner + 2} heights (2 ellipsis + {n_inner} inner)."
+        assert len(heights) == n_inner + 2
 
         offsets = [0 if k == 0 else f"{k:+d}" for k in range(-n_side, n_side + 1)]
         labels = ["..."] + [f"{index_char}{off}" for off in offsets] + ["..."]
 
-        # Baseline axis
         total_w = len(heights) * bar_w
         self.baseline = Line(
             LEFT * (total_w / 2 + 0.15),
@@ -444,30 +445,101 @@ class LabeledHistogram(VGroup):
             self.bar_by_name[lab_str] = rect
 
             lbl = (
-                Text("...", font_size=18, color=lt(C_GRAY, 0.5))
+                Text("...", font_size=16, color=lt(C_GRAY, 0.5))
                 if is_dots
-                else MathTex(lab_str, font_size=22, color=WHITE)
+                else MathTex(lab_str, font_size=20, color=WHITE)
             )
-            lbl.next_to(rect, DOWN, buff=0.14)
-            # Align baselines of math labels so 'i-1' and 'i' sit on the same horizontal line
-            lbl.set_y(-0.24)
+            lbl.next_to(rect, DOWN, buff=0.12)
+            lbl.set_y(-0.22)
             self.bin_labels.add(lbl)
 
         self.add(self.bars, self.baseline, self.bin_labels)
 
         if title:
-            self.title_mob = Text(title, font_size=26, weight=BOLD, color=lt(color, 0.48))
-            self.title_mob.next_to(self.bars, UP, buff=0.28)
+            self.title_mob = Text(title, font_size=24, weight=BOLD, color=lt(color, 0.48))
+            self.title_mob.next_to(self.bars, UP, buff=0.24)
             self.add(self.title_mob)
 
+        if x_label:
+            self.x_mob = MathTex(x_label, font_size=22, color=lt(C_GRAY, 0.6))
+            self.x_mob.next_to(self.baseline, RIGHT, buff=0.12)
+            self.add(self.x_mob)
+
         if y_label:
-            self.y_mob = MathTex(y_label, font_size=26, color=WHITE)
-            self.y_mob.next_to(self.bars, LEFT, buff=0.22)
+            self.y_mob = MathTex(y_label, font_size=24, color=WHITE)
+            self.y_mob.next_to(self.bars, LEFT, buff=0.18)
             self.add(self.y_mob)
 
     def get_bar(self, name):
-        """Fetch a bar by label name, e.g. hist.get_bar('j') or hist.get_bar('i+1')."""
         return self.bar_by_name[name]
+
+
+def make_demo_heights(n_side=2):
+    x = np.linspace(0, 1, 2 * n_side + 1)
+    h_truth = (
+        0.60 * np.exp(-((x - 0.25) ** 2) / 0.02)
+        + 0.90 * np.exp(-((x - 0.65) ** 2) / 0.015)
+        + 0.30 * np.exp(-((x - 0.85) ** 2) / 0.01)
+    )
+    h_meas = (
+        0.85 * np.exp(-((x - 0.20) ** 2) / 0.025)
+        + 0.50 * np.exp(-((x - 0.55) ** 2) / 0.02)
+        + 0.75 * np.exp(-((x - 0.80) ** 2) / 0.012)
+    )
+    norm = lambda h: 0.15 + 0.85 * (h - h.min()) / (h.max() - h.min())
+    return [0.15, *norm(h_truth), 0.10], [0.12, *norm(h_meas), 0.08]
+
+
+def build_box_story_end_state():
+    """Reconstruct the exact final state of BoxStory so subsequent slides transition seamlessly."""
+    X_PART, X_MID, X_DET = -4.25, 0.0, 4.25
+    Y_NAT, Y_SYN = 1.45, -1.35
+
+    nat_band = Rectangle(width=14.2, height=2.4, stroke_width=0, fill_color=C_GRAY, fill_opacity=0.10).move_to(UP * Y_NAT)
+    syn_band = Rectangle(width=14.2, height=2.4, stroke_width=0, fill_color=C_GEN, fill_opacity=0.09).move_to(UP * Y_SYN)
+
+    head_det = Text("Detector-level", font_size=26, weight=BOLD, color=lt(C_GRAY, 0.65)).move_to(np.array([X_DET, 3.15, 0]))
+    head_part = Text("Particle-level", font_size=26, weight=BOLD, color=lt(C_GRAY, 0.65)).move_to(np.array([X_PART, 3.15, 0]))
+
+    row_nat = Text("Natural", font_size=22, weight=BOLD, color=lt(C_GRAY, 0.55)).rotate(PI / 2).move_to(np.array([-6.65, Y_NAT, 0]))
+    row_syn = Text("Synthetic", font_size=22, weight=BOLD, color=lt(C_GRAY, 0.55)).rotate(PI / 2).move_to(np.array([-6.65, Y_SYN, 0]))
+
+    truth = WorldNode("Truth", C_TRUTH, ParticleFanIcon(lt(C_TRUTH), with_beams=True), kind="cloud", w=2.9, h=1.8).center_body_on([X_PART, Y_NAT, 0])
+    unfolded_badge = truth.make_unfolded_badge("Unfolded")
+    truth.add(unfolded_badge)
+
+    data = WorldNode("Data", C_DATA, DetectorDataIcon(lt(C_DATA, 0.2)), kind="blob", w=2.9, h=1.8).center_body_on([X_DET, Y_NAT, 0])
+    gen  = WorldNode("Generation", C_GEN, ParticleFanIcon(lt(C_GEN)), kind="monitor", w=2.9, h=1.8).center_body_on([X_PART, Y_SYN, 0])
+    sim  = WorldNode("Simulation", C_SIM, DetectorSimIcon(lt(C_SIM)), kind="monitor", w=2.9, h=1.8).center_body_on([X_DET, Y_SYN, 0])
+
+    det  = ProcessBox("Detector", C_GRAY, subtitle="resolution · acceptance").move_to([X_MID, Y_NAT, 0])
+    dsim = ProcessBox("Detector\nsimulation", C_GRAY, subtitle="Geant4", fs=19).move_to([X_MID, Y_SYN, 0])
+
+    a_truth_det = h_connect(truth.body, det.body, y=Y_NAT)
+    a_det_data  = h_connect(det.body, data.body, y=Y_NAT)
+    a_gen_dsim  = h_connect(gen.body, dsim.body, y=Y_SYN)
+    a_dsim_sim  = h_connect(dsim.body, sim.body, y=Y_SYN)
+
+    cmp_arrow = v_connect(data.body, sim.body, color=C_WEIGHT, buff=0.1, double=True)
+    cmp_lbl = Text("compare", font_size=20, weight=BOLD, color=C_WEIGHT).next_to(cmp_arrow, RIGHT, buff=0.14)
+
+    unf_start = data.body.get_bottom() + LEFT * 0.65 + DOWN * 0.08
+    unf_end   = truth.body.get_bottom() + RIGHT * 0.4 + DOWN * 0.1
+    unf_arrow = CurvedArrow(unf_start, unf_end, angle=-0.7, color=C_WEIGHT, stroke_width=5)
+    unf_lbl = Text("unfolding", font_size=24, weight=BOLD, color=C_WEIGHT).next_to(unf_arrow, ORIGIN, buff=0.06)
+
+    return {
+        "nat_band": nat_band, "syn_band": syn_band,
+        "head_det": head_det, "head_part": head_part,
+        "row_nat": row_nat, "row_syn": row_syn,
+        "truth": truth, "unfolded_badge": unfolded_badge,
+        "data": data, "gen": gen, "sim": sim,
+        "det": det, "dsim": dsim,
+        "a_truth_det": a_truth_det, "a_det_data": a_det_data,
+        "a_gen_dsim": a_gen_dsim, "a_dsim_sim": a_dsim_sim,
+        "cmp_arrow": cmp_arrow, "cmp_lbl": cmp_lbl,
+        "unf_arrow": unf_arrow, "unf_lbl": unf_lbl,
+    }
 
 
 # ── Base Slide ─────────────────────────────────────────────────────────────────

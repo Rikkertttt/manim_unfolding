@@ -387,6 +387,89 @@ class ScaleHierarchy(VGroup):
         self.add(*self.stages, self.a1, self.a2, self.z1, self.z2)
 
 
+class LabeledHistogram(VGroup):
+    """
+    Histogram with symbolic bin labels ('...', 'i-2', 'i-1', 'i', 'i+1', 'i+2', '...')
+    and accessible `.bars` / `.bin_labels` for highlighting individual bins.
+    """
+    def __init__(
+        self,
+        heights,
+        index_char="i",
+        color=C_DATA,
+        title=None,
+        y_label=None,
+        max_h=2.1,
+        bar_w=0.42,
+        n_side=2,
+        ellipsis_color=C_GRAY,
+    ):
+        super().__init__()
+        n_inner = 2 * n_side + 1
+        assert len(heights) == n_inner + 2, f"Expected {n_inner + 2} heights (2 ellipsis + {n_inner} inner)."
+
+        offsets = [0 if k == 0 else f"{k:+d}" for k in range(-n_side, n_side + 1)]
+        labels = ["..."] + [f"{index_char}{off}" for off in offsets] + ["..."]
+
+        # Baseline axis
+        total_w = len(heights) * bar_w
+        self.baseline = Line(
+            LEFT * (total_w / 2 + 0.15),
+            RIGHT * (total_w / 2 + 0.15),
+            color=lt(C_GRAY, 0.45),
+            stroke_width=2.5,
+        )
+
+        self.bars = VGroup()
+        self.bin_labels = VGroup()
+        self.bar_by_name = {}
+
+        mc = max(heights) if max(heights) > 0 else 1.0
+        for idx, (val, lab_str) in enumerate(zip(heights, labels)):
+            is_dots = lab_str == "..."
+            bar_color = lt(ellipsis_color, 0.15) if is_dots else lt(color, 0.25)
+            h = max((val / mc) * max_h, 0.04)
+            x = (idx - (len(heights) - 1) / 2) * bar_w
+
+            rect = Rectangle(
+                width=bar_w,
+                height=h,
+                fill_color=bar_color,
+                fill_opacity=0.45 if is_dots else 0.82,
+                stroke_color=WHITE if not is_dots else lt(C_GRAY, 0.4),
+                stroke_width=1.4,
+            )
+            rect.move_to(np.array([x, h / 2, 0.0]))
+            self.bars.add(rect)
+            self.bar_by_name[lab_str] = rect
+
+            lbl = (
+                Text("...", font_size=18, color=lt(C_GRAY, 0.5))
+                if is_dots
+                else MathTex(lab_str, font_size=22, color=WHITE)
+            )
+            lbl.next_to(rect, DOWN, buff=0.14)
+            # Align baselines of math labels so 'i-1' and 'i' sit on the same horizontal line
+            lbl.set_y(-0.24)
+            self.bin_labels.add(lbl)
+
+        self.add(self.bars, self.baseline, self.bin_labels)
+
+        if title:
+            self.title_mob = Text(title, font_size=26, weight=BOLD, color=lt(color, 0.48))
+            self.title_mob.next_to(self.bars, UP, buff=0.28)
+            self.add(self.title_mob)
+
+        if y_label:
+            self.y_mob = MathTex(y_label, font_size=26, color=WHITE)
+            self.y_mob.next_to(self.bars, LEFT, buff=0.22)
+            self.add(self.y_mob)
+
+    def get_bar(self, name):
+        """Fetch a bar by label name, e.g. hist.get_bar('j') or hist.get_bar('i+1')."""
+        return self.bar_by_name[name]
+
+
 # ── Base Slide ─────────────────────────────────────────────────────────────────
 class BaseSlide(Slide):
     skip_reversing = True

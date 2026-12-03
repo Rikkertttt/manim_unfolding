@@ -106,54 +106,97 @@ class ParticleFanIcon(VGroup):
         super().__init__()
         if with_beams:
             self.add(BeamsIcon())
-        angles = np.linspace(-0.15, 0.95, 6)
-        lengths = [0.9, 1.0, 0.95, 1.05, 0.95, 0.85]
+        angles = np.linspace(-0.1, 0.8, 6)
+        lengths = np.random.default_rng(42).uniform(0.5, 1.4, 6)
+        tip_size = 0.16
         for ang, length in zip(angles, lengths):
             self.add(Arrow(
                 ORIGIN, length * unit(ang),
                 buff=0, color=color, stroke_width=3,
-                max_tip_length_to_length_ratio=0.22,
+                max_tip_length_to_length_ratio=tip_size / length,
+                max_stroke_width_to_length_ratio=10,
             ))
         self.center()
 
 
 class DetectorDataIcon(VGroup):
-    """Detector view: colliding beams, curved tracks, and a warped calorimeter grid."""
+    """Detector view: colliding beams, curved tracks, and a 3D cylindrical barrel patch."""
     def __init__(self, color):
         super().__init__()
-        cx, cy, gw, gh = 0.8, 0.4, 1.0, 0.85
 
         def warp(u, w):
+            theta = -0.38 + 1.36 * w
+            arc_x = 0.88 * np.cos(theta)
+            arc_y = 1.06 * np.sin(theta)
             return np.array([
-                cx + (u - 0.5) * gw * (1 + 0.2 * (0.5 - w)),
-                cy + (w - 0.5) * gh - 0.18 * (u - 0.5) ** 2,
+                0.32 + arc_x - 0.48 * u,
+                0.15 + arc_y - 0.28 * u,
                 0.0,
             ])
 
-        for i, j in [(1, 2), (2, 2), (3, 1), (2, 0)]:
-            u0, u1, w0, w1 = i / 5, (i + 1) / 5, j / 4, (j + 1) / 4
-            self.add(Polygon(
-                warp(u0, w0), warp(u1, w0), warp(u1, w1), warp(u0, w1),
-                stroke_width=0, fill_color=color, fill_opacity=0.95,
-            ))
-        for i in range(6):
-            self.add(VMobject().set_points_as_corners([warp(i / 5, k / 10) for k in range(11)])
-                     .set_stroke(lt(C_GRAY, 0.6), width=1.4))
+        # 1. Hit cells
+        self.hit_cells = VGroup()
+        for i, j in [(1, 2), (0, 3), (1, 0)]:
+            u0, u1, w0, w1 = i / 3, (i + 1) / 3, j / 4, (j + 1) / 4
+            pts = (
+                [warp(u0 + (u1 - u0) * t, w0) for t in np.linspace(0, 1, 5)]
+                + [warp(u1, w0 + (w1 - w0) * t) for t in np.linspace(0, 1, 5)]
+                + [warp(u1 - (u1 - u0) * t, w1) for t in np.linspace(0, 1, 5)]
+                + [warp(u0, w1 - (w1 - w0) * t) for t in np.linspace(0, 1, 5)]
+            )
+            self.hit_cells.add(Polygon(*pts, stroke_width=0, fill_color=color, fill_opacity=0.95))
+        self.add(self.hit_cells)
+
+        # 2. Grid lines
+        for i in range(4):
+            self.add(
+                VMobject()
+                .set_points_as_corners([warp(i / 3, k / 16) for k in range(17)])
+                .set_stroke(lt(C_GRAY, 0.6), width=1.6)
+            )
         for j in range(5):
-            self.add(VMobject().set_points_as_corners([warp(k / 10, j / 4) for k in range(11)])
-                     .set_stroke(lt(C_GRAY, 0.6), width=1.4))
-        for ang in (0.15, 0.55, 0.95):
-            self.add(ArcBetweenPoints(ORIGIN, unit(ang), angle=0.45, color=lt(C_GRAY, 0.7), stroke_width=2.8))
+            self.add(
+                VMobject()
+                .set_points_as_corners([warp(k / 8, j / 4) for k in range(9)])
+                .set_stroke(lt(C_GRAY, 0.6), width=1.6)
+            )
+
+        # 3. Curved tracks with distinct curvatures / charge signs ending in each hit center
+        arc_angles = [0.65, -1, -0.70]
+        for cell, ang in zip(self.hit_cells, arc_angles):
+            self.add(
+                ArcBetweenPoints(
+                    ORIGIN,
+                    cell.get_center(),
+                    angle=ang,
+                    color=lt(C_GRAY, 0.7),
+                    stroke_width=2.6,
+                )
+            )
+            
+
         self.add(BeamsIcon())
         self.center()
 
 
 class DetectorSimIcon(VGroup):
-    """Simulated detector view: curved tracks ending in discrete hit cells."""
+    """Simulated detector view: curved tracks and discrete hit cells floating between them."""
     def __init__(self, color):
         super().__init__()
-        for ang in (0.0, 0.4, 0.8, 1.2):
-            self.add(ArcBetweenPoints(ORIGIN, unit(ang), angle=-0.45, color=color, stroke_width=2.8))
+        directions = [0.0, 0.4, 0.8, 1.2]
+        arc_angles = [-0.65, -0.25, 0.35, -0.50]
+
+        for dir_ang, curve_ang in zip(directions, arc_angles):
+            self.add(
+                ArcBetweenPoints(
+                    ORIGIN,
+                    unit(dir_ang),
+                    angle=curve_ang,
+                    color=color,
+                    stroke_width=2.8,
+                )
+            )
+
         for px, py in [(0.92, 0.12), (0.78, 0.52), (1.0, 0.68), (0.52, 0.92)]:
             self.add(
                 Square(side_length=0.14, stroke_width=0, fill_color=color, fill_opacity=1)
@@ -250,13 +293,13 @@ class WorldNode(VGroup):
 
 class TheoryChain(VGroup):
     """Modular sub-pipeline: Lagrangian -> Feynman diagrams -> Distributions."""
-    def __init__(self):
+    def __init__(self, direction=RIGHT):
         super().__init__()
         self.s_lag = self._make_slot(self._lagrangian_icon(), "Lagrangian")
         self.s_fey = self._make_slot(self._feynman_icon(), "Feynman\ndiagrams")
         self.s_dis = self._make_slot(self._dist_icon(), "Distributions")
 
-        self.slots = VGroup(self.s_lag, self.s_fey, self.s_dis).arrange(RIGHT, buff=0.75, aligned_edge=UP)
+        self.slots = VGroup(self.s_lag, self.s_fey, self.s_dis).arrange(direction, buff=0.75, aligned_edge=UP)
         self.c1 = h_connect(self.s_lag[0], self.s_fey[0], color=lt(C_GRAY, 0.5), buff=0.08)
         self.c2 = h_connect(self.s_fey[0], self.s_dis[0], color=lt(C_GRAY, 0.5), buff=0.08)
         self.add(self.slots, self.c1, self.c2)
@@ -523,7 +566,7 @@ class AtCERN(BaseSlide):
 # ── 4. Truth, Data, Theory, Generation, Simulation ─────────────────────────────
 class BoxStory(BaseSlide):
     def construct(self):
-        X_DET, X_MID, X_PART = -4.25, 0.0, 4.25
+        X_PART, X_MID, X_DET = -4.25, 0.0, 4.25
         Y_NAT, Y_SYN = 1.45, -1.35
 
         # 1. Background Scaffolding
@@ -554,8 +597,8 @@ class BoxStory(BaseSlide):
         a_dsim_sim  = h_connect(dsim.body, sim.body, y=Y_SYN)
 
         # 5. Modular Theory Chain
-        chain = TheoryChain()
-        chain.shift(np.array([-1.95, Y_SYN - chain.s_dis[0].get_center()[1], 0.0]))
+        chain = TheoryChain(direction=LEFT)
+        chain.shift(np.array([1.95, Y_SYN - chain.s_dis[0].get_center()[1], 0.0]))
         mc_arrow = h_connect(chain.s_dis[0], gen.body, color=C_WEIGHT, y=Y_SYN)
         mc_lbl = Text("Monte Carlo", font_size=18, color=C_WEIGHT).next_to(mc_arrow, UP, buff=0.1)
 
@@ -578,7 +621,7 @@ class BoxStory(BaseSlide):
 
         # ── Beat 2: Data ───────────────────────────────────────────────────────
         self.play(
-            GrowArrow(a_det_data), FadeIn(data, shift=LEFT * 0.25),
+            GrowArrow(a_det_data), FadeIn(data, shift=RIGHT * 0.25),
             *self.cap("Our measurements get smeared, or lose information altogether.\n"
                       "This imperfect detector output we call data."),
         )
@@ -600,7 +643,7 @@ class BoxStory(BaseSlide):
             *self.cap("Monte Carlo event generators (Pythia, Herwig, Sherpa) sample events\n"
                       "from this theory. This synthetic truth we call the generation."),
         )
-        self.play(FadeIn(gen, shift=RIGHT * 0.25))
+        self.play(FadeIn(gen, shift=LEFT * 0.25))
         self.play(FadeOut(VGroup(chain, mc_arrow, mc_lbl)))
         self.next_slide()
 
@@ -610,7 +653,7 @@ class BoxStory(BaseSlide):
             *self.cap("The generation has no detector effects, so we cannot compare it to data yet.\n"
                       "A detector simulation (Geant4) smears it like a real detector."),
         )
-        self.play(GrowArrow(a_dsim_sim), FadeIn(sim, shift=LEFT * 0.25))
+        self.play(GrowArrow(a_dsim_sim), FadeIn(sim, shift=RIGHT * 0.25))
         self.next_slide()
 
         # ── Beat 6: Quantitative Comparison ────────────────────────────────────
@@ -632,10 +675,10 @@ class BoxStory(BaseSlide):
         self.next_slide()
 
         # ── Beat 8: Unfolding ──────────────────────────────────────────────────
-        unf_start = data.body.get_bottom() + RIGHT * 0.65 + DOWN * 0.08
-        unf_end   = truth.body.get_bottom() + LEFT * 0.65 + DOWN * 0.08
-        unf_arrow = CurvedArrow(unf_start, unf_end, angle=0.22, color=C_WEIGHT, stroke_width=5)
-        unf_lbl = Text("unfolding", font_size=24, weight=BOLD, color=C_WEIGHT).next_to(unf_arrow, DOWN, buff=0.06)
+        unf_start = data.body.get_bottom() + LEFT * 0.65 + DOWN * 0.08
+        unf_end   = truth.body.get_bottom() + RIGHT * 0.4 + DOWN * 0.1
+        unf_arrow = CurvedArrow(unf_start, unf_end, angle=-0.7, color=C_WEIGHT, stroke_width=5)
+        unf_lbl = Text("unfolding", font_size=24, weight=BOLD, color=C_WEIGHT).next_to(unf_arrow, ORIGIN, buff=0.06)
 
         unfolded_badge = truth.make_unfolded_badge("Unfolded")
 

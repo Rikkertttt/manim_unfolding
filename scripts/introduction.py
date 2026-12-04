@@ -390,8 +390,8 @@ class ScaleHierarchy(VGroup):
 # ── Histogram Component for Math Slides ────────────────────────────────────────
 class LabeledHistogram(VGroup):
     """
-    Histogram with symbolic bin labels ('...', 'j-2', 'j-1', 'j', 'j+1', 'j+2', '...')
-    and accessible `.bars` / `.bin_labels` for highlighting individual bins.
+    Histogram with centered symbolic bin labels ('...', 'j-2', 'j-1', 'j', 'j+1', 'j+2', '...')
+    and an optional bin-value label (e.g. '\\mu_j') placed directly above the center bin.
     """
     def __init__(
         self,
@@ -400,26 +400,27 @@ class LabeledHistogram(VGroup):
         color=C_TRUTH,
         title=None,
         x_label="x",
-        y_label=r"\mu_j",
-        max_h=1.85,
-        bar_w=0.38,
+        center_bin_label=None,
+        max_h=1.35,
+        bar_w=0.40,
         n_side=2,
         ellipsis_color=C_GRAY,
+        label_angle=35 * DEGREES,
     ):
         super().__init__()
         n_inner = 2 * n_side + 1
         assert len(heights) == n_inner + 2
 
-        offsets = [0 if k == 0 else f"{k:+d}" for k in range(-n_side, n_side + 1)]
+        offsets = ["" if k == 0 else f"{k:+d}" for k in range(-n_side, n_side + 1)]
         labels = ["..."] + [f"{index_char}{off}" for off in offsets] + ["..."]
 
         total_w = len(heights) * bar_w
         self.baseline = Line(
-            LEFT * (total_w / 2 + 0.15),
-            RIGHT * (total_w / 2 + 0.15),
+            LEFT * (total_w / 2 + 0.14),
+            RIGHT * (total_w / 2 + 0.14),
             color=lt(C_GRAY, 0.45),
             stroke_width=2.5,
-        )
+        ).set_z_index(2)
 
         self.bars = VGroup()
         self.bin_labels = VGroup()
@@ -437,42 +438,47 @@ class LabeledHistogram(VGroup):
                 height=h,
                 fill_color=bar_color,
                 fill_opacity=0.45 if is_dots else 0.82,
-                stroke_color=WHITE if not is_dots else lt(C_GRAY, 0.4),
+                stroke_color=lt(C_GRAY, 0.4) if is_dots else WHITE,
                 stroke_width=1.4,
             )
             rect.move_to(np.array([x, h / 2, 0.0]))
+            # Keep active colored bars above the gray '...' bars so white borders never get overlapped
+            rect.set_z_index(-1 if is_dots else 1)
+
             self.bars.add(rect)
             self.bar_by_name[lab_str] = rect
 
-            lbl = (
-                Text("...", font_size=16, color=lt(C_GRAY, 0.5))
-                if is_dots
-                else MathTex(lab_str, font_size=20, color=WHITE)
-            )
-            lbl.next_to(rect, DOWN, buff=0.12)
-            lbl.set_y(-0.22)
+            if is_dots:
+                lbl = Text("...", font_size=16, color=lt(C_GRAY, 0.5))
+                lbl.move_to(rect.get_bottom() + DOWN * 0.20)
+            else:
+                lbl = MathTex(lab_str, font_size=19, color=WHITE)
+                lbl.rotate(label_angle)
+                lbl.move_to(rect.get_bottom() + DOWN * 0.25)
+
             self.bin_labels.add(lbl)
 
         self.add(self.bars, self.baseline, self.bin_labels)
 
         if title:
             self.title_mob = Text(title, font_size=24, weight=BOLD, color=lt(color, 0.48))
-            self.title_mob.next_to(self.bars, UP, buff=0.24)
+            self.title_mob.next_to(self.bars, UP, buff=0.22)
             self.add(self.title_mob)
 
         if x_label:
             self.x_mob = MathTex(x_label, font_size=22, color=lt(C_GRAY, 0.6))
-            self.x_mob.next_to(self.baseline, RIGHT, buff=0.12)
+            self.x_mob.next_to(self.baseline, RIGHT, buff=0.10)
             self.add(self.x_mob)
 
-        if y_label:
-            self.y_mob = MathTex(y_label, font_size=24, color=WHITE)
-            self.y_mob.next_to(self.bars, LEFT, buff=0.18)
-            self.add(self.y_mob)
+        self.center_bin_mob = None
+        if center_bin_label:
+            center_bar = self.bar_by_name[index_char]
+            self.center_bin_mob = MathTex(center_bin_label, font_size=24, color=WHITE)
+            self.center_bin_mob.next_to(center_bar, UP, buff=0.10)
+            self.add(self.center_bin_mob)
 
     def get_bar(self, name):
         return self.bar_by_name[name]
-
 
 def make_demo_heights(n_side=2):
     x = np.linspace(0, 1, 2 * n_side + 1)
@@ -847,20 +853,340 @@ class BoxStory(BaseSlide):
         self.wait(0.1)
 
 
-# ── Standalone Sandbox for Inspecting Individual Components ────────────────────
-class PreviewComponent(Scene):
-    """Render this scene alone (`manim -pql file.py PreviewComponent`) to inspect any sub-part."""
+# ── 5. Math Setup: Truth Histogram -> Detector -> Smeared Data Histogram & R ────
+class MathSetup(BaseSlide):
     def construct(self):
-        self.camera.background_color = C_BG
+        s = build_box_story_end_state()
 
-        truth_node = WorldNode("Truth", C_TRUTH, ParticleFanIcon(lt(C_TRUTH), with_beams=True), kind="cloud")
-        truth_node.add(truth_node.make_unfolded_badge("Unfolded"))
+        all_mobs = VGroup(
+            s["nat_band"], s["syn_band"],
+            s["head_det"], s["head_part"],
+            s["row_nat"], s["row_syn"],
+            s["truth"], s["data"], s["gen"], s["sim"],
+            s["det"], s["dsim"],
+            s["a_truth_det"], s["a_det_data"],
+            s["a_gen_dsim"], s["a_dsim_sim"],
+            s["cmp_arrow"], s["cmp_lbl"],
+            s["unf_arrow"], s["unf_lbl"],
+        )
+        self.add(all_mobs)
+        self.wait(0.1)
 
-        nodes = VGroup(
-            truth_node,
-            WorldNode("Data", C_DATA, DetectorDataIcon(lt(C_DATA, 0.2)), kind="blob"),
-            WorldNode("Generation", C_GEN, ParticleFanIcon(lt(C_GEN)), kind="monitor"),
-            WorldNode("Simulation", C_SIM, DetectorSimIcon(lt(C_SIM)), kind="monitor"),
-        ).arrange_in_grid(rows=2, cols=2, buff=1.0)
+        # ── Beat 1: Zoom into Natural & tighten column spacing ────────────────
+        to_fade_out = VGroup(
+            s["syn_band"], s["row_syn"],
+            s["gen"], s["sim"], s["dsim"],
+            s["a_gen_dsim"], s["a_dsim_sim"],
+            s["cmp_arrow"], s["cmp_lbl"],
+            s["unfolded_badge"], s["unf_arrow"], s["unf_lbl"],
+            s["det"].sub,
+        )
+        s["truth"].remove(s["unfolded_badge"])
+        s["det"].remove(s["det"].sub)
 
-        self.add(nodes)
+        X_LEFT, X_MID, X_RIGHT = -3.45, 0.20, 3.85
+        Y_BAND = 1.35
+        Y_HEAD = 3.05
+
+        s["nat_band"].generate_target()
+        s["nat_band"].target.set_width(13.2).move_to(np.array([X_MID, Y_BAND, 0]))
+
+        s["row_nat"].generate_target()
+        s["row_nat"].target.move_to(np.array([-6.05, Y_BAND, 0]))
+
+        s["truth"].generate_target()
+        s["truth"].target.center_body_on([X_LEFT, Y_BAND, 0])
+
+        s["det"].generate_target()
+        s["det"].target.move_to([X_MID, Y_BAND, 0])
+
+        s["data"].generate_target()
+        s["data"].target.center_body_on([X_RIGHT, Y_BAND, 0])
+
+        s["head_part"].generate_target()
+        s["head_part"].target.move_to([X_LEFT, Y_HEAD, 0])
+
+        s["head_det"].generate_target()
+        s["head_det"].target.move_to([X_RIGHT, Y_HEAD, 0])
+
+        new_a1 = h_connect(s["truth"].target.body, s["det"].target.body, y=Y_BAND)
+        new_a2 = h_connect(s["det"].target.body, s["data"].target.body, y=Y_BAND)
+
+        self.play(
+            FadeOut(to_fade_out, run_time=0.65),
+            MoveToTarget(s["nat_band"]),
+            MoveToTarget(s["row_nat"]),
+            MoveToTarget(s["truth"]),
+            MoveToTarget(s["det"]),
+            MoveToTarget(s["data"]),
+            MoveToTarget(s["head_part"]),
+            MoveToTarget(s["head_det"]),
+            Transform(s["a_truth_det"], new_a1),
+            Transform(s["a_det_data"], new_a2),
+            *self.cap("Let's zoom in on the natural world and look at the simple math\n"
+                      "of what the detector does to a distribution."),
+            run_time=1.1,
+        )
+        self.next_slide()
+
+        # ── Beat 2: Replace Truth cloud with the Truth histogram (index j) ─────
+        h_truth, h_meas = make_demo_heights(n_side=2)
+        truth_hist = LabeledHistogram(
+            h_truth,
+            index_char="j",
+            color=C_TRUTH,
+            title=None,
+            x_label="x",
+            center_bin_label=r"\mu_j",
+            max_h=1.35,
+            bar_w=0.40,
+            n_side=2,
+        )
+        # Center by `.bars` (ignoring the protruding `x` label) so left/right gaps match
+        truth_hist.shift(
+            np.array([X_LEFT, Y_BAND - 0.04, 0.0]) - truth_hist.bars.get_center()
+        )
+
+        truth_header = Text("Truth", font_size=26, weight=BOLD, color=lt(C_TRUTH, 0.48))
+        truth_header.move_to([X_LEFT, Y_HEAD, 0])
+
+        new_a_truth_det = h_connect(truth_hist.baseline, s["det"].body, y=Y_BAND)
+
+        self.play(
+            FadeOut(s["truth"], scale=0.85),
+            ReplacementTransform(s["head_part"], truth_header),
+            FadeIn(truth_hist, scale=0.9),
+            Transform(s["a_truth_det"], new_a_truth_det),
+            *self.cap("Consider a histogram of some observable x with M bins.\n"
+                      "This is our truth histogram, indexed by j."),
+        )
+        self.next_slide()
+
+        # ── Beat 3: Put the bin entries into a vector \mu ──────────────────────
+        Y_VEC = -1.25
+        mu_vec = MathTex(
+            r"\boldsymbol{\mu} = \begin{pmatrix} \mu_1 \\ \vdots \\ \mu_j \\ \vdots \\ \mu_M \end{pmatrix} \in \mathbb{R}^M",
+            font_size=28,
+            color=WHITE,
+        )
+        mu_vec.move_to(np.array([X_LEFT - 0.25, Y_VEC, 0.0]))
+
+        bar_j = truth_hist.get_bar("j")
+        bar_j.set_z_index(5)
+        self.play(
+            Indicate(bar_j, color=C_WEIGHT, scale_factor=1.14),
+            Indicate(truth_hist.center_bin_mob, color=C_WEIGHT, scale_factor=1.18),
+            FadeIn(mu_vec, shift=DOWN * 0.2),
+            *self.cap("The expected number of events in each bin forms a vector μ,\n"
+                      "which is what we ultimately want to estimate."),
+        )
+        self.next_slide()
+
+        # ── Beat 4: Copy Truth histogram -> shrink into Detector -> emerge as smeared Data
+        data_hist = LabeledHistogram(
+            h_meas,
+            index_char="i",
+            color=C_DATA,
+            title=None,
+            x_label="x",
+            center_bin_label=r"\nu_i",
+            max_h=1.35,
+            bar_w=0.40,
+            n_side=2,
+        )
+        data_hist.shift(
+            np.array([X_RIGHT, Y_BAND - 0.04, 0.0]) - data_hist.bars.get_center()
+        )
+
+        data_header = Text("Data", font_size=26, weight=BOLD, color=lt(C_DATA, 0.48))
+        data_header.move_to([X_RIGHT, Y_HEAD, 0])
+
+        new_a_det_data = h_connect(s["det"].body, data_hist.baseline, y=Y_BAND)
+
+        traveling_bars = truth_hist.bars.copy().set_z_index(6)
+        self.add(traveling_bars)
+
+        self.play(
+            traveling_bars.animate.scale(0.14).move_to(s["det"].get_center()).set_opacity(0.35),
+            Indicate(s["det"].rect, color=C_WEIGHT, scale_factor=1.08),
+            FadeOut(s["data"], scale=0.85),
+            ReplacementTransform(s["head_det"], data_header),
+            Transform(s["a_det_data"], new_a_det_data),
+            *self.cap("Passing through the detector smears the observable across bins,\n"
+                      "producing a distorted detector-level histogram indexed by i."),
+            run_time=1.1,
+        )
+
+        self.play(
+            ReplacementTransform(traveling_bars, data_hist.bars),
+            FadeIn(data_hist.baseline),
+            FadeIn(data_hist.bin_labels),
+            FadeIn(data_hist.x_mob),
+            FadeIn(data_hist.center_bin_mob),
+            run_time=0.9,
+        )
+        self.next_slide()
+
+        # ── Beat 5: Copy \mu across to \nu (expected data, same dimension M) ───
+        nu_vec = MathTex(
+            r"\boldsymbol{\nu} = \begin{pmatrix} \nu_1 \\ \vdots \\ \nu_i \\ \vdots \\ \nu_M \end{pmatrix} \in \mathbb{R}^M",
+            font_size=28,
+            color=WHITE,
+        )
+        nu_vec.move_to(np.array([X_RIGHT + 0.25, Y_VEC, 0.0]))
+
+        mu_copy = mu_vec.copy()
+        bar_i = data_hist.get_bar("i")
+        bar_i.set_z_index(5)
+
+        self.play(
+            ReplacementTransform(mu_copy, nu_vec),
+            Indicate(bar_i, color=C_WEIGHT, scale_factor=1.14),
+            Indicate(data_hist.center_bin_mob, color=C_WEIGHT, scale_factor=1.18),
+            *self.cap("Each detector bin i has an expected event count νᵢ, forming\n"
+                      "the expected data vector ν (of the same dimension M)."),
+            run_time=1.1,
+        )
+        self.next_slide()
+
+        # ── Beat 6: Response Matrix R between \mu and \nu + Summation Formula ──
+        r_box = RoundedRectangle(
+            corner_radius=0.14,
+            width=1.15,
+            height=0.85,
+            stroke_color=lt(C_WEIGHT, 0.35),
+            stroke_width=3,
+            fill_color=C_WEIGHT,
+            fill_opacity=0.22,
+        ).move_to(np.array([X_MID, Y_VEC, 0.0]))
+        r_lbl = MathTex(r"R", font_size=36, color=WHITE).move_to(r_box.get_center())
+        r_node = VGroup(r_box, r_lbl)
+
+        a_mu_r = h_connect(mu_vec, r_box, color=C_WEIGHT, buff=0.14, y=Y_VEC)
+        a_r_nu = h_connect(r_box, nu_vec, color=C_WEIGHT, buff=0.14, y=Y_VEC)
+
+        eq_sum_tex = MathTex(
+            r"\nu_i = \sum_{j=1}^{M} R_{ij}\,\mu_j",
+            font_size=28,
+            color=WHITE,
+        )
+        eq_sum_bg = SurroundingRectangle(
+            eq_sum_tex,
+            corner_radius=0.10,
+            buff=0.10,
+            stroke_color=lt(C_GRAY, 0.25),
+            stroke_width=1.2,
+            fill_color=C_BG,
+            fill_opacity=0.94,
+        )
+        eq_sum = VGroup(eq_sum_bg, eq_sum_tex).next_to(r_node, UP, buff=0.16).set_z_index(6)
+
+        self.play(
+            FadeIn(r_node, scale=0.85),
+            GrowArrow(a_mu_r),
+            GrowArrow(a_r_nu),
+            FadeIn(eq_sum, shift=DOWN * 0.1),
+            Indicate(bar_j, color=C_WEIGHT, scale_factor=1.10),
+            Indicate(bar_i, color=C_WEIGHT, scale_factor=1.10),
+            *self.cap("Events migrate between bins during measurement. Each expected bin νᵢ\n"
+                      "is a weighted sum over all true bins μⱼ via the response matrix R."),
+            run_time=1.2,
+        )
+        self.next_slide()
+
+        # ── Beat 7: Compact Vector Representation \nu = R \mu ─────────────────
+        eq_vec_tex = MathTex(
+            r"\boldsymbol{\nu} = R\boldsymbol{\mu}",
+            font_size=32,
+            color=lt(C_WEIGHT, 0.35),
+        )
+        eq_vec_bg = SurroundingRectangle(
+            eq_vec_tex,
+            corner_radius=0.10,
+            buff=0.10,
+            stroke_color=lt(C_WEIGHT, 0.3),
+            stroke_width=1.2,
+            fill_color=C_BG,
+            fill_opacity=0.94,
+        )
+        eq_vec = VGroup(eq_vec_bg, eq_vec_tex).move_to(eq_sum.get_center()).set_z_index(6)
+
+        r_dim = MathTex(
+            r"R \in \mathbb{R}^{M \times M}",
+            font_size=24,
+            color=lt(C_GRAY, 0.65),
+        ).next_to(r_node, DOWN, buff=0.16)
+
+        self.play(
+            ReplacementTransform(eq_sum, eq_vec),
+            FadeIn(r_dim, shift=UP * 0.1),
+            *self.cap("Written compactly in matrix-vector form, the detector acts as a\n"
+                      "linear operator R mapping truth μ to expected data ν."),
+        )
+        self.next_slide()
+
+        # ── Beat 8: What R_{ij} Actually Is (Conditional Probability + Migration)
+        src_pt = bar_j.get_center()
+        dst_left = data_hist.get_bar("i-1").get_center() + UP * 0.42
+        dst_mid = bar_i.get_center()
+        dst_right = data_hist.get_bar("i+1").get_center() + DOWN * 0.34
+
+        # Upper arc clears R_{ij}; lower arc stays below the middle arrowhead
+        mig_left = CurvedArrow(
+            src_pt,
+            dst_left,
+            angle=-0.46,
+            color=lt(C_WEIGHT, 0.35),
+            stroke_width=2.0,
+            tip_length=0.14,
+        ).set_stroke(opacity=0.72).set_z_index(7)
+
+        mig_main = CurvedArrow(
+            src_pt,
+            dst_mid,
+            angle=-0.16,
+            color=C_WEIGHT,
+            stroke_width=2.8,
+            tip_length=0.17,
+        ).set_z_index(8)
+
+        mig_right = CurvedArrow(
+            src_pt,
+            dst_right,
+            angle=0.26,
+            color=lt(C_WEIGHT, 0.35),
+            stroke_width=2.0,
+            tip_length=0.14,
+        ).set_stroke(opacity=0.72).set_z_index(7)
+
+        mig_lbl = MathTex(r"R_{ij}", font_size=26, color=C_WEIGHT).next_to(mig_main, UP, buff=0.04).set_z_index(8)
+
+        prob_tex = MathTex(
+            r"R_{ij} = P(\text{measured in bin } i \mid \text{true in bin } j)",
+            font_size=27,
+            color=WHITE,
+        )
+        prob_card = SurroundingRectangle(
+            prob_tex,
+            corner_radius=0.14,
+            buff=0.20,
+            stroke_color=lt(C_WEIGHT, 0.35),
+            stroke_width=2.2,
+            fill_color=interpolate_color(C_BG, BLACK, 0.25),
+            fill_opacity=0.95,
+        )
+        prob_group = VGroup(prob_card, prob_tex).move_to(np.array([X_MID, -2.35, 0.0])).set_z_index(8)
+
+        self.play(
+            FadeOut(VGroup(s["det"], s["a_truth_det"], s["a_det_data"]), run_time=0.45),
+            FadeOut(r_dim, run_time=0.3),
+            Create(mig_left),
+            Create(mig_main),
+            Create(mig_right),
+            FadeIn(mig_lbl, shift=DOWN * 0.1),
+            FadeIn(prob_group, shift=UP * 0.15),
+            *self.cap("Each entry Rᵢⱼ is the conditional probability that an event truly\n"
+                      "in bin j gets reconstructed in bin i of the detector histogram."),
+            run_time=1.3,
+        )
+        self.wait(0.1)

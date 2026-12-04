@@ -225,3 +225,4 @@ __marimo__/
 *.tex
 *.png
 *.txt
+!media/videos/Video/1080p60/UnfoldingVideo.mp4
